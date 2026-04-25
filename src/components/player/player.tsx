@@ -40,12 +40,36 @@ const useCurrentAudio = (audios: AudioSetting[], nodeRef: React.MutableRefObject
     const videoTag = nodeRef.current.querySelector('video');
     if (!videoTag) return;
 
-    const tracks = videoTag['audioTracks'];
-    if (!tracks?.length) return;
+    const applyAudioTrack = () => {
+      const tracks = videoTag['audioTracks'];
+      if (!tracks?.length) return;
 
-    for (let i = 0; i < tracks.length; i++) {
-      tracks[i].enabled = tracks[i].id === currentAudio.id;
-    }
+      let matched = false;
+      for (let i = 0; i < tracks.length; i++) {
+        const isMatch = tracks[i].id === currentAudio.id;
+        tracks[i].enabled = isMatch;
+        if (isMatch) matched = true;
+      }
+
+      // Fallback by position if id matching failed (browser ids may differ from API index)
+      if (!matched) {
+        const idx = parseInt(currentAudio.id, 10) - 1;
+        for (let i = 0; i < tracks.length; i++) {
+          tracks[i].enabled = i === idx;
+        }
+      }
+    };
+
+    applyAudioTrack();
+
+    const trackList = videoTag['audioTracks'];
+    trackList?.addEventListener('addtrack', applyAudioTrack);
+    trackList?.addEventListener('change', applyAudioTrack);
+
+    return () => {
+      trackList?.removeEventListener('addtrack', applyAudioTrack);
+      trackList?.removeEventListener('change', applyAudioTrack);
+    };
   }, [currentAudio, nodeRef]);
 
   return [currentAudio, setCurrentAudio] as const;
@@ -56,6 +80,8 @@ const useCurrentSource = (sources: SourceSetting[], nodeRef: React.MutableRefObj
 
   useEffect(() => {
     let hls: Hls;
+    let watchdogTimer: ReturnType<typeof setInterval>;
+    let videoCleanup: (() => void) | null = null;
 
     if (nodeRef.current && currentSource.hls) {
       const videoTag = nodeRef.current.querySelector('video');
@@ -63,12 +89,176 @@ const useCurrentSource = (sources: SourceSetting[], nodeRef: React.MutableRefObj
       if (videoTag) {
         if (Hls.isSupported()) {
           const maxBufferLength = storage.getItem<number>('buffer_length') ?? 30;
-          hls = new Hls({ maxBufferLength, maxMaxBufferLength: maxBufferLength * 2 });
+          const hlsConfig = { maxBufferLength, maxMaxBufferLength: maxBufferLength * 2 };
+          hls = new Hls(hlsConfig);
+
+          // ── helpers ──────────────────────────────────────────────────────────
+          const ts = () => {
+            const t = videoTag.currentTime;
+            const buf = videoTag.buffered;
+            let bufAhead = 0;
+            for (let i = 0; i < buf.length; i++) {
+              if (buf.start(i) <= t && buf.end(i) >= t) {
+                bufAhead = buf.end(i) - t;
+                break;
+              }
+            }
+            return `t=${t.toFixed(1)}s buf=${bufAhead.toFixed(1)}s`;
+          };
+
+          // ── HLS events ───────────────────────────────────────────────────────
+          let mediaRecoveryAttempts = 0;
+
           hls.loadSource(currentSource.hls);
           hls.attachMedia(videoTag);
-          hls.on(Hls.Events.MANIFEST_PARSED, () => {
+
+          hls.on(Hls.Events.MANIFEST_PARSED, (_e, data) => {
+            console.log(`[HLS] MANIFEST_PARSED levels=${data['levels']?.length}`);
             videoTag.play();
           });
+
+          hls.on(Hls.Events.LEVEL_SWITCHED, (_e, data) => {
+            console.log(`[HLS] LEVEL_SWITCHED → level=${data['level']} ${ts()}`);
+          });
+
+          hls.on(Hls.Events.FRAG_LOADED, (_e, data) => {
+            console.log(`[HLS] FRAG_LOADED sn=${data['frag']?.sn} dur=${data['frag']?.duration?.toFixed(1)}s ${ts()}`);
+            mediaRecoveryAttempts = 0;
+          });
+
+          hls.on(Hls.Events.FRAG_BUFFERED, (_e, data) => {
+            console.log(`[HLS] FRAG_BUFFERED sn=${data['frag']?.sn} ${ts()}`);
+          });
+
+          hls.on(Hls.Events.ERROR, (_event, data) => {
+            console.warn(
+              `[HLS] ERROR fatal=${data.fatal} type=${data.type} details=${data.details}`,
+              data.response ? `status=${data.response['code']}` : '',
+              ts(),
+            );
+
+            if (data.details === 'bufferAppendingError') {
+              mediaRecoveryAttempts += 1;
+              console.warn(`[HLS] bufferAppendingError → recoverMediaError (attempt ${mediaRecoveryAttempts})`);
+              hls.recoverMediaError();
+              return;
+            }
+
+            if (!data.fatal) return;
+
+            if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
+              console.log('[HLS] → recovery: startLoad');
+              hls.startLoad();
+            } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
+              mediaRecoveryAttempts += 1;
+              if (mediaRecoveryAttempts === 1) {
+                console.log('[HLS] → recovery: recoverMediaError (attempt 1)');
+                hls.recoverMediaError();
+              } else if (mediaRecoveryAttempts === 2) {
+                console.log('[HLS] → recovery: swapAudioCodec + recoverMediaError (attempt 2)');
+                hls.swapAudioCodec();
+                hls.recoverMediaError();
+              } else {
+                console.error('[HLS] → unrecoverable, giving up');
+              }
+            }
+          });
+
+          // ── Video element events ─────────────────────────────────────────────
+          const onVideoError = () => {
+            const e = videoTag.error;
+            console.error(`[VIDEO] error code=${e?.code} msg="${e?.message}" ${ts()}`);
+            if (e?.code === 3 && hls) {
+              const savedTime = videoTag.currentTime;
+              console.warn(`[VIDEO] code=3 → full HLS restart at ${savedTime.toFixed(1)}s`);
+              hls.destroy();
+              hls = new Hls(hlsConfig);
+              hls.loadSource(currentSource.hls);
+              hls.attachMedia(videoTag);
+              hls.on(Hls.Events.MANIFEST_PARSED, () => {
+                videoTag.currentTime = savedTime;
+                videoTag.play();
+              });
+              mediaRecoveryAttempts = 0;
+            }
+          };
+          const onStalled   = () => console.warn(`[VIDEO] stalled ${ts()}`);
+          const onWaiting   = () => console.warn(`[VIDEO] waiting ${ts()}`);
+          const onSuspend   = () => console.log(`[VIDEO] suspend ${ts()}`);
+          const onEmptied   = () => console.warn(`[VIDEO] emptied (src cleared!) ${ts()}`);
+          const onAbort     = () => console.warn(`[VIDEO] abort ${ts()}`);
+          const onPlaying   = () => console.log(`[VIDEO] playing ${ts()}`);
+          const onEnded2    = () => console.log(`[VIDEO] ended ${ts()}`);
+
+          videoTag.addEventListener('error',   onVideoError);
+          videoTag.addEventListener('stalled', onStalled);
+          videoTag.addEventListener('waiting', onWaiting);
+          videoTag.addEventListener('suspend', onSuspend);
+          videoTag.addEventListener('emptied', onEmptied);
+          videoTag.addEventListener('abort',   onAbort);
+          videoTag.addEventListener('playing', onPlaying);
+          videoTag.addEventListener('ended',   onEnded2);
+
+          videoCleanup = () => {
+            videoTag.removeEventListener('error',   onVideoError);
+            videoTag.removeEventListener('stalled', onStalled);
+            videoTag.removeEventListener('waiting', onWaiting);
+            videoTag.removeEventListener('suspend', onSuspend);
+            videoTag.removeEventListener('emptied', onEmptied);
+            videoTag.removeEventListener('abort',   onAbort);
+            videoTag.removeEventListener('playing', onPlaying);
+            videoTag.removeEventListener('ended',   onEnded2);
+          };
+
+          // ── Watchdog ─────────────────────────────────────────────────────────
+          let lastTime = -1;
+          let stallCount = 0;
+          let stallRecoveryDone = false;
+
+          watchdogTimer = setInterval(() => {
+            if (!videoTag || videoTag.paused || videoTag.ended || !hls) {
+              stallCount = 0;
+              return;
+            }
+
+            const cur = videoTag.currentTime;
+            console.log(`[WATCHDOG] ${ts()} paused=${videoTag.paused} readyState=${videoTag.readyState} networkState=${videoTag.networkState}`);
+
+            if (cur === lastTime) {
+              stallCount += 1;
+              console.warn(`[WATCHDOG] STALL (${stallCount}/3) time frozen at ${cur.toFixed(1)}s`);
+
+              if (stallCount >= 3) {
+                stallCount = 0;
+
+                if (!stallRecoveryDone) {
+                  stallRecoveryDone = true;
+                  console.warn('[WATCHDOG] → recovery: stopLoad + startLoad at', cur.toFixed(1));
+                  hls.stopLoad();
+                  hls.startLoad(cur);
+                } else {
+                  stallRecoveryDone = false;
+                  console.warn(`[WATCHDOG] → full HLS restart at`, cur.toFixed(1));
+                  hls.destroy();
+                  hls = new Hls(hlsConfig);
+                  hls.loadSource(currentSource.hls);
+                  hls.attachMedia(videoTag);
+                  hls.on(Hls.Events.MANIFEST_PARSED, () => {
+                    videoTag.currentTime = cur;
+                    videoTag.play();
+                  });
+                  mediaRecoveryAttempts = 0;
+                }
+              }
+            } else {
+              stallCount = 0;
+              stallRecoveryDone = false;
+            }
+
+            lastTime = cur;
+          }, 5000);
+          // ──────────────────────────────────────────────────────────────────
+
         } else if (videoTag.canPlayType('application/vnd.apple.mpegurl')) {
           videoTag.src = currentSource.hls;
           videoTag.addEventListener('loadedmetadata', () => {
@@ -81,6 +271,12 @@ const useCurrentSource = (sources: SourceSetting[], nodeRef: React.MutableRefObj
     return () => {
       if (hls) {
         hls.destroy();
+      }
+      if (watchdogTimer) {
+        clearInterval(watchdogTimer);
+      }
+      if (videoCleanup) {
+        videoCleanup();
       }
     };
   }, [currentSource.hls, nodeRef]);

@@ -1,6 +1,6 @@
 {
   "id": "kinopub.webos",
-  "version": "1.0.7",
+  "version": "1.1.0",
   "vendor": "LGE-SVL",
   "type": "web",
   "main": "index.html",
