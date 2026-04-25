@@ -1,11 +1,25 @@
+import { useContext, useEffect, useRef } from 'react';
+
 import ItemsList from '../../components/itemsList';
 import Scrollable from '../../components/scrollable';
 import Text from '../../components/text';
+import SplashContext from '../../contexts/splash';
 import useApi from '../../hooks/useApi';
 import MainLayout from '../../layouts/main';
 
+// First section — calls markSplashReady when data arrives so the splash can fade out.
 const PopularMoviesSection: React.FC = () => {
+  const markReady = useContext(SplashContext);
+  const called = useRef(false);
   const { data, isLoading } = useApi('itemsPopular', 'movie', 0, 12);
+
+  useEffect(() => {
+    if (!called.current && data?.items?.length) {
+      called.current = true;
+      markReady();
+    }
+  }, [data?.items, markReady]);
+
   return <ItemsList items={data?.items} loading={isLoading} scrollable={false} />;
 };
 
