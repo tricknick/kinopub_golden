@@ -31,7 +31,8 @@ const matchLang = (trackLang: string, prefLang: string) =>
   trackLang?.toLowerCase().startsWith(prefLang.toLowerCase());
 
 const useCurrentAudio = (audios: AudioSetting[], nodeRef: React.MutableRefObject<HTMLDivElement>) => {
-  const defaultAudio = audios?.[0];
+  const defaultLang = storage.getItem<string>('default_audio_lang');
+  const defaultAudio = (defaultLang && audios?.find((a) => matchLang(a.lang, defaultLang))) || audios?.[0];
   const [currentAudio, setCurrentAudio] = useState<AudioSetting>(defaultAudio);
 
   useEffect(() => {

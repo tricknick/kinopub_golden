@@ -71,6 +71,12 @@ const BUFFER_OPTIONS = [
   { label: '120 сек', value: 120 },
 ];
 
+const AUDIO_LANG_OPTIONS = [
+  { label: 'Не задан (первый трек)', value: null },
+  { label: 'Русский (ru)', value: 'ru' },
+  { label: 'Английский (en)', value: 'en' },
+];
+
 const SUBTITLE_LANG_OPTIONS = [
   { label: 'Выкл', value: null },
   { label: 'Русский (ru)', value: 'ru' },
@@ -86,10 +92,20 @@ const SettingsView: React.FC<Props> = () => {
   const { deactivate } = useApiMutation('deactivate');
   const [newSettings, setNewSettings] = useState<DeviceSettingsParams>({});
   const currentBufferIndex = findIndex(BUFFER_OPTIONS, (o) => o.value === (storage.getItem<number>('buffer_length') ?? 30));
+  const currentAudioLangIndex = Math.max(0, findIndex(AUDIO_LANG_OPTIONS, (o) => o.value === storage.getItem<string>('default_audio_lang')));
   const currentSubtitleLangIndex = Math.max(0, findIndex(SUBTITLE_LANG_OPTIONS, (o) => o.value === storage.getItem<string>('default_subtitle_lang')));
 
   const handleBufferSelect = useCallback(({ selected }: { selected: number }) => {
     storage.setItem('buffer_length', BUFFER_OPTIONS[selected].value);
+  }, []);
+
+  const handleAudioLangSelect = useCallback(({ selected }: { selected: number }) => {
+    const value = AUDIO_LANG_OPTIONS[selected].value;
+    if (value) {
+      storage.setItem('default_audio_lang', value);
+    } else {
+      storage.removeItem('default_audio_lang');
+    }
   }, []);
 
   const handleSubtitleLangSelect = useCallback(({ selected }: { selected: number }) => {
@@ -171,6 +187,18 @@ const SettingsView: React.FC<Props> = () => {
                 closeOnSelect
               >
                 {map(BUFFER_OPTIONS, (o) => o.label) as string[]}
+              </ExpandableList>
+            </Setting>
+            <Setting>
+              <ExpandableList
+                // @ts-expect-error
+                defaultSelected={currentAudioLangIndex}
+                title="Язык аудио по умолчанию"
+                select="radio"
+                onSelect={handleAudioLangSelect}
+                closeOnSelect
+              >
+                {map(AUDIO_LANG_OPTIONS, (o) => o.label) as string[]}
               </ExpandableList>
             </Setting>
             <Setting>
