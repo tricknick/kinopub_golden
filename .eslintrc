@@ -1,0 +1,6 @@
+{
+  "extends": "eslint-config-enact",
+  "rules": {
+    "no-shadow": "off"
+  }
+}
