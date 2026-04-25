@@ -12,6 +12,7 @@ import Text from '../../components/text';
 import useApi from '../../hooks/useApi';
 import useApiMutation from '../../hooks/useApiMutation';
 import MainLayout from '../../layouts/main';
+import storage from '../../storage';
 
 const Content = styled.div`
   height: 100%;
@@ -64,6 +65,18 @@ const SettingList: React.FC<{ setting: DeviceSettingList; onSelect?: Function }>
   );
 };
 
+const BUFFER_OPTIONS = [
+  { label: '30 сек (по умолчанию)', value: 30 },
+  { label: '60 сек', value: 60 },
+  { label: '120 сек', value: 120 },
+];
+
+const SUBTITLE_LANG_OPTIONS = [
+  { label: 'Выкл', value: null },
+  { label: 'Русский (ru)', value: 'ru' },
+  { label: 'Английский (en)', value: 'en' },
+];
+
 type Props = {};
 
 const SettingsView: React.FC<Props> = () => {
@@ -72,6 +85,21 @@ const SettingsView: React.FC<Props> = () => {
   const { saveDeviceSettingsAsync } = useApiMutation('saveDeviceSettings');
   const { deactivate } = useApiMutation('deactivate');
   const [newSettings, setNewSettings] = useState<DeviceSettingsParams>({});
+  const currentBufferIndex = findIndex(BUFFER_OPTIONS, (o) => o.value === (storage.getItem<number>('buffer_length') ?? 30));
+  const currentSubtitleLangIndex = Math.max(0, findIndex(SUBTITLE_LANG_OPTIONS, (o) => o.value === storage.getItem<string>('default_subtitle_lang')));
+
+  const handleBufferSelect = useCallback(({ selected }: { selected: number }) => {
+    storage.setItem('buffer_length', BUFFER_OPTIONS[selected].value);
+  }, []);
+
+  const handleSubtitleLangSelect = useCallback(({ selected }: { selected: number }) => {
+    const value = SUBTITLE_LANG_OPTIONS[selected].value;
+    if (value) {
+      storage.setItem('default_subtitle_lang', value);
+    } else {
+      storage.removeItem('default_subtitle_lang');
+    }
+  }, []);
 
   const boolSettings = useMemo(
     () =>
@@ -114,7 +142,7 @@ const SettingsView: React.FC<Props> = () => {
 
   return (
     <MainLayout>
-      <Text>Device Settings</Text>
+      <Text>Настройки устройства</Text>
 
       <Content>
         <div>
@@ -132,25 +160,51 @@ const SettingsView: React.FC<Props> = () => {
               </Setting>
             ))}
           </Settings>
+          <Settings>
+            <Setting>
+              <ExpandableList
+                // @ts-expect-error
+                defaultSelected={currentBufferIndex >= 0 ? currentBufferIndex : 0}
+                title="Буфер воспроизведения (HLS)"
+                select="radio"
+                onSelect={handleBufferSelect}
+                closeOnSelect
+              >
+                {map(BUFFER_OPTIONS, (o) => o.label) as string[]}
+              </ExpandableList>
+            </Setting>
+            <Setting>
+              <ExpandableList
+                // @ts-expect-error
+                defaultSelected={currentSubtitleLangIndex}
+                title="Субтитры по умолчанию"
+                select="radio"
+                onSelect={handleSubtitleLangSelect}
+                closeOnSelect
+              >
+                {map(SUBTITLE_LANG_OPTIONS, (o) => o.label) as string[]}
+              </ExpandableList>
+            </Setting>
+          </Settings>
         </div>
 
         <div>
           <Button icon="done" onClick={handleSaveClick}>
-            Save
+            Сохранить
           </Button>
         </div>
 
         {data?.user && (
           <div>
-            <Text>Account</Text>
+            <Text>Аккаунт</Text>
 
             <User>
               <Text>
-                {data.user.profile.name || data.user.username} ({Math.floor(data.user.subscription.days)} days)
+                {data.user.profile.name || data.user.username} ({Math.floor(data.user.subscription.days)} дней)
               </Text>
 
               <Button icon="logout" onClick={handleLogoutClick}>
-                Log Out
+                Выйти
               </Button>
             </User>
           </div>
