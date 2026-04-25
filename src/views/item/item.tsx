@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useHistory, useParams } from 'react-router-dom';
 import map from 'lodash/map';
 import styled from 'styled-components';
@@ -76,6 +76,13 @@ const ItemView: React.FC<Props> = () => {
   const [visible, setVisible] = useState(false);
   const { data, refetch } = useApi('itemMedia', itemId);
   const { data: similarData } = useApi('itemSmiliar', itemId);
+
+  useEffect(() => {
+    if (data?.item) {
+      console.log('[KINOPUB DEBUG] item keys:', Object.keys(data.item));
+      console.log('[KINOPUB DEBUG] item data:', JSON.stringify(data.item, null, 2));
+    }
+  }, [data?.item]);
 
   const { watchingToggleWatchlistAsync } = useApiMutation('watchingToggleWatchlist');
 

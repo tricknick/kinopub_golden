@@ -66,21 +66,37 @@ const SettingList: React.FC<{ setting: DeviceSettingList; onSelect?: Function }>
 };
 
 const BUFFER_OPTIONS = [
-  { label: '30 сек (по умолчанию)', value: 30 },
-  { label: '60 сек', value: 60 },
-  { label: '120 сек', value: 120 },
+  { label: '30 sec (default)', value: 30 },
+  { label: '60 sec', value: 60 },
+  { label: '120 sec', value: 120 },
 ];
 
 const AUDIO_LANG_OPTIONS = [
-  { label: 'Не задан (первый трек)', value: null },
-  { label: 'Русский (ru)', value: 'ru' },
-  { label: 'Английский (en)', value: 'en' },
+  { label: 'No preference (first track)', value: null },
+  { label: 'Russian (ru)', value: 'ru' },
+  { label: 'English (en)', value: 'en' },
+  { label: 'Ukrainian (uk)', value: 'uk' },
+  { label: 'German (de)', value: 'de' },
+  { label: 'French (fr)', value: 'fr' },
+  { label: 'Spanish (es)', value: 'es' },
+  { label: 'Italian (it)', value: 'it' },
+  { label: 'Japanese (ja)', value: 'ja' },
+  { label: 'Korean (ko)', value: 'ko' },
+  { label: 'Chinese (zh)', value: 'zh' },
 ];
 
 const SUBTITLE_LANG_OPTIONS = [
-  { label: 'Выкл', value: null },
-  { label: 'Русский (ru)', value: 'ru' },
-  { label: 'Английский (en)', value: 'en' },
+  { label: 'Off', value: null },
+  { label: 'Russian (ru)', value: 'ru' },
+  { label: 'English (en)', value: 'en' },
+  { label: 'Ukrainian (uk)', value: 'uk' },
+  { label: 'German (de)', value: 'de' },
+  { label: 'French (fr)', value: 'fr' },
+  { label: 'Spanish (es)', value: 'es' },
+  { label: 'Italian (it)', value: 'it' },
+  { label: 'Japanese (ja)', value: 'ja' },
+  { label: 'Korean (ko)', value: 'ko' },
+  { label: 'Chinese (zh)', value: 'zh' },
 ];
 
 type Props = {};
@@ -158,7 +174,7 @@ const SettingsView: React.FC<Props> = () => {
 
   return (
     <MainLayout>
-      <Text>Настройки устройства</Text>
+      <Text>Device Settings</Text>
 
       <Content>
         <div>
@@ -181,7 +197,7 @@ const SettingsView: React.FC<Props> = () => {
               <ExpandableList
                 // @ts-expect-error
                 defaultSelected={currentBufferIndex >= 0 ? currentBufferIndex : 0}
-                title="Буфер воспроизведения (HLS)"
+                title="Playback Buffer (HLS)"
                 select="radio"
                 onSelect={handleBufferSelect}
                 closeOnSelect
@@ -193,7 +209,7 @@ const SettingsView: React.FC<Props> = () => {
               <ExpandableList
                 // @ts-expect-error
                 defaultSelected={currentAudioLangIndex}
-                title="Язык аудио по умолчанию"
+                title="Default Audio Language"
                 select="radio"
                 onSelect={handleAudioLangSelect}
                 closeOnSelect
@@ -205,7 +221,7 @@ const SettingsView: React.FC<Props> = () => {
               <ExpandableList
                 // @ts-expect-error
                 defaultSelected={currentSubtitleLangIndex}
-                title="Субтитры по умолчанию"
+                title="Default Subtitles"
                 select="radio"
                 onSelect={handleSubtitleLangSelect}
                 closeOnSelect
@@ -218,21 +234,21 @@ const SettingsView: React.FC<Props> = () => {
 
         <div>
           <Button icon="done" onClick={handleSaveClick}>
-            Сохранить
+            Save
           </Button>
         </div>
 
         {data?.user && (
           <div>
-            <Text>Аккаунт</Text>
+            <Text>Account</Text>
 
             <User>
               <Text>
-                {data.user.profile.name || data.user.username} ({Math.floor(data.user.subscription.days)} дней)
+                {data.user.profile.name || data.user.username} ({Math.floor(data.user.subscription.days)} days)
               </Text>
 
               <Button icon="logout" onClick={handleLogoutClick}>
-                Выйти
+                Log Out
               </Button>
             </User>
           </div>
